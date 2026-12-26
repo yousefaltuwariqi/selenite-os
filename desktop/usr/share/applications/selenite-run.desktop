@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Run Windows Program
+Comment=Run .exe and .msi files with Proton
+Exec=selenite run %f
+Icon=selenite-run
+MimeType=application/x-ms-dos-executable;application/x-msdos-program;application/x-msi;application/vnd.microsoft.portable-executable;application/x-ms-installer;
+NoDisplay=true
+Terminal=false

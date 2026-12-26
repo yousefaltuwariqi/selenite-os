@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Selenite Hub: the friendly face of the `selenite` command."""
+import json, os, pwd, subprocess, sys
+from pathlib import Path
+from PySide6.QtCore import QObject, Property, QProcess, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtWidgets import QApplication
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "selenite"
+APPS = [  # id, name, what it's for, how it installs
+    ("steam", "Steam", "Your Steam library. Windows games run through Proton.", "pacman", "steam", "steam"),
+    ("heroic", "Heroic", "Epic, GOG and Amazon games in one place", "flatpak", "com.heroicgameslauncher.hgl", ""),
+    ("lutris", "Lutris", "Battle.net, EA, Ubisoft and older games", "pacman", "lutris", "lutris"),
+    ("protonplus", "ProtonPlus", "Extra Proton versions for stubborn games", "flatpak", "com.vysp3r.ProtonPlus", ""),
+    ("retroarch", "RetroArch", "Consoles from the Game Boy to the PlayStation", "flatpak", "org.libretro.RetroArch", ""),
+    ("discord", "Discord", "Voice and chat", "flatpak", "com.discordapp.Discord", ""),
+    ("obs", "OBS Studio", "Record and stream", "flatpak", "com.obsproject.Studio", ""),
+    ("spotify", "Spotify", "Music", "flatpak", "com.spotify.Client", ""),
+]
+def out(*a, t=12):
+    try: return subprocess.run(a, capture_output=True, text=True, timeout=t).stdout
+    except Exception: return ""
+
+class Hub(QObject):
+    changed = Signal(); appsChanged = Signal(); snapsChanged = Signal(); gpuChanged = Signal(); job = Signal(str, str, bool); rewound = Signal(int)
+    def __init__(self):
+        super().__init__(); self._info = {}; self._apps = []; self._snaps = None; self._procs = {}; self._gpu = {"cards": [], "using": -1, "chosen": False, "waiting": []}; self._seen = None
+        self.refresh(); QTimer.singleShot(50, self.refreshApps); QTimer.singleShot(80, self.refreshSnaps)
+        self._watch = QTimer(self); self._watch.timeout.connect(self.watchGpu); self._watch.start(2000); QTimer.singleShot(60, self.watchGpu)
+    def watchGpu(self):
+        """Notice a card or dock being plugged in or taken out while the Hub is open."""
+        def text(p):
+            try: return p.read_text().strip()
+            except OSError: return ""
+        pci = [d for d in Path("/sys/bus/pci/devices").glob("*") if text(d / "class").startswith("0x03")]
+        now = sorted((d.name, (d / "driver").exists()) for d in pci) + sorted((d.name, text(d / "authorized")) for d in Path("/sys/bus/thunderbolt/devices").glob("*-*"))
+        if now != self._seen: self._seen = now; self.refreshGpu(); self.refresh()
+    @Slot()
+    def refreshGpu(self):
+        try: self._gpu = json.loads(out("selenite", "gpu", "--json"))
+        except ValueError: pass
+        self.gpuChanged.emit()
+    @Slot(int)
+    def useGpu(self, n): out("selenite", "gpu", str(n) if n else "auto"); self.refreshGpu()
+    @Slot()
+    def refresh(self):
+        try: self._info = json.loads(out("selenite", "info", "--json"))
+        except ValueError: self._info = {"name": "Selenite OS", "gpu": [], "live": False, "eclipse": False}
+        u = pwd.getpwuid(os.getuid()); self._info["user"] = (u.pw_gecos.split(",")[0] or u.pw_name).split(" ")[0]
+        self._info["scheme"] = out("kreadconfig6", "--file", "kdeglobals", "--group", "General", "--key", "ColorScheme").strip()
+        self._info["auto"] = out("kreadconfig6", "--file", "kdeglobals", "--group", "KDE", "--key", "AutomaticLookAndFeel").strip() == "true"
+        self._info["accent"] = out("kreadconfig6", "--file", "kdeglobals", "--group", "General", "--key", "AccentColor").strip()
+        tb = Path.home() / ".local/state/selenite/taskbar"; self._info["taskbar"] = tb.read_text().strip() if tb.exists() else "center"
+        mo = tb.with_name("motion"); self._info["motion"] = mo.read_text().strip() if mo.exists() else "quick"
+        self.changed.emit()
+    @Slot()
+    def refreshApps(self):
+        pac = set(out("pacman", "-Qq").split()); fl = set(out("flatpak", "list", "--app", "--columns=application").split())
+        self._apps = [{"id": i, "name": n, "about": d, "via": v, "installed": (r in pac if v == "pacman" else r in fl), "icon": {"steam": "steam", "lutris": "lutris", "discord": "discord", "obs": "com.obsproject.Studio", "spotify": "spotify", "heroic": "heroic", "retroarch": "retroarch", "protonplus": "protonup-qt"}.get(i, "applications-games")} for i, n, d, v, r, _ in APPS]
+        self.appsChanged.emit(); out("selenite", "gpu", "link")
+    @Slot()
+    def refreshSnaps(self):
+        try: self._snaps = json.loads(out("selenite", "rewind", "list", "--json") or "null")
+        except ValueError: self._snaps = None
+        self.snapsChanged.emit()
+    info = Property("QVariantMap", lambda s: s._info, notify=changed)
+    apps = Property("QVariantList", lambda s: s._apps, notify=appsChanged)
+    snaps = Property("QVariantList", lambda s: s._snaps or [], notify=snapsChanged)
+    gpu = Property("QVariantMap", lambda s: s._gpu, notify=gpuChanged)
+    canRewind = Property(bool, lambda s: s._snaps is not None, notify=snapsChanged)
+    def _start(self, key, cmd, done=None):
+        if key in self._procs: return
+        p = QProcess(self); p.setProcessChannelMode(QProcess.MergedChannels); tail = [""]
+        def read():
+            t = bytes(p.readAll()).decode(errors="replace").replace("\r", "\n").strip().split("\n")[-1].strip()
+            if t: tail[0] = t; self.job.emit(key, t[:140], True)
+        def end(code, _s=None):
+            self._procs.pop(key, None)
+            self.job.emit(key, "" if code == 0 else (tail[0][:160] or f"Stopped (code {code})"), False)
+            self._code = code
+            if done: done()
+        p.readyRead.connect(read); p.finished.connect(end); self._procs[key] = p
+        self.job.emit(key, "Starting", True); p.start(cmd[0], cmd[1:])
+    @Slot(str)
+    def selenite(self, args): self._start("selenite", ["selenite", *args.split()], self.refresh)
+    @Slot()
+    def report(self): self._start("report", ["sh", "-c", 'd=$(selenite report | sed -n "s/^Saved in //p"); [ -n "$d" ] && xdg-open "$d"'])
+    @Slot(str)
+    def launch(self, cmd): QProcess.startDetached("sh", ["-c", cmd])
+    @Slot(str)
+    def install(self, i):
+        a = next(x for x in APPS if x[0] == i)
+        cmd = ["pkexec", "pacman", "-Syu", "--needed", "--noconfirm", a[4]] if a[3] == "pacman" else ["flatpak", "install", "-y", "--noninteractive", "flathub", a[4]]
+        self._start(i, cmd, self.refreshApps)
+    @Slot(str)
+    def open(self, i):
+        a = next(x for x in APPS if x[0] == i); self.launch({"steam": "selenite ", "heroic": "selenite gpu store ", "lutris": "selenite gpu store ", "retroarch": "selenite gpu run "}.get(i, "") + (a[5] if a[3] == "pacman" else f"flatpak run {a[4]}"))
+    @Slot(str)
+    def makePoint(self, note): self._start("rewind", ["selenite", "rewind", "create", note or "Made in Hub"], self.refreshSnaps)
+    @Slot(int)
+    def goBack(self, n):
+        def done():
+            self.refreshSnaps()
+            if self._code == 0: self.rewound.emit(n)
+        self._start("rewind", ["selenite", "rewind", "restore", str(n)], done)
+
+if __name__ == "__main__":
+    seen = CONF / "welcomed"
+    if "--first-run" in sys.argv:
+        if seen.exists(): sys.exit(0)
+        CONF.mkdir(parents=True, exist_ok=True); seen.write_text("yes\n")
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop")
+    app = QApplication([sys.argv[0]]); app.setApplicationName("selenite-hub"); app.setApplicationDisplayName("Selenite Hub"); app.setDesktopFileName("selenite-hub"); app.setWindowIcon(QIcon.fromTheme("selenite-hub"))
+    hub = Hub(); eng = QQmlApplicationEngine(); eng.rootContext().setContextProperty("hub", hub)
+    page = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--page=")), "welcome"); eng.rootContext().setContextProperty("startPage", page)
+    eng.load(QUrl.fromLocalFile("/usr/share/selenite/hub/Main.qml"))
+    if not eng.rootObjects(): sys.exit(1)
+    sys.exit(app.exec())

@@ -1,0 +1,20 @@
+[Unit]
+Description=Set up the package keyring for the live session
+Requires=etc-pacman.d-gnupg.mount
+After=etc-pacman.d-gnupg.mount time-sync.target
+BindsTo=etc-pacman.d-gnupg.mount
+Before=archlinux-keyring-wkd-sync.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Nice=15
+# The clock can jump while this runs (a PC that dual-boots Windows keeps local time), which breaks fresh keys. Start over if so.
+Restart=on-failure
+RestartSec=5
+ExecStartPre=/usr/bin/sh -c "rm -rf /etc/pacman.d/gnupg/*"
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate
+
+[Install]
+WantedBy=multi-user.target

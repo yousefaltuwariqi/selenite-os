@@ -1,0 +1,6 @@
+#!/bin/sh
+# Put "selenite-play %command%" in a Steam game's launch options for GameMode and the FPS overlay.
+# It also sends games that use OpenGL (mostly older ones) to the best graphics card. Vulkan and Windows games go there anyway.
+command -v mangohud >/dev/null && set -- mangohud "$@"
+command -v gamemoderun >/dev/null && set -- gamemoderun "$@"
+exec selenite gpu run "$@"

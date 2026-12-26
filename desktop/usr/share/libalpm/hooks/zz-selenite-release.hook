@@ -1,0 +1,14 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = filesystem
+Target = lsb-release
+Target = selenite-desktop
+Target = steam
+Target = lutris
+
+[Action]
+Description = Keeping the Selenite name and game settings on this system...
+When = PostTransaction
+Exec = /usr/share/selenite/brand.sh

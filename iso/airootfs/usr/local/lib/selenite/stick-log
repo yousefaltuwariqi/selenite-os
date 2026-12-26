@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""While Selenite runs from a USB stick everything it remembers is gone at restart, error messages included.
+So this keeps a small copy in the folder "selenite-logs" on the stick itself. Only on a FAT stick, never on another disk.
+The stick is writable just for the moment of saving. Create a file called "no-logs" on the stick to turn this off."""
+import re, shutil, subprocess, threading, time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+import sys; sys.dont_write_bytecode = True
+STICK = Path("/run/archiso/bootmnt"); TMP = Path("/run/selenite-log"); BAD = re.compile(r"Xid|fallen off|GPU HANG|flip.*timed? ?out|\[drm\].*ERROR|\*ERROR\*|soft lockup|hung task|Oops|link down|device disconnected|segfault|terminated abnormally", re.I)
+run = lambda *a: subprocess.run(a, capture_output=True, text=True)
+if run("findmnt", "-no", "FSTYPE", str(STICK)).stdout.strip() != "vfat" or (STICK / "no-logs").exists(): raise SystemExit(0)
+spec = spec_from_loader("selenite", SourceFileLoader("selenite", "/usr/bin/selenite")); selenite = module_from_spec(spec); spec.loader.exec_module(selenite)
+hurry = threading.Event(); last = None; name = time.strftime("%Y-%m-%d_%H-%M-%S")
+def listen():
+    p = subprocess.Popen(["journalctl", "-f", "-n", "0", "-o", "cat", "-t", "kwin_wayland", "-t", "Xwayland"], stdout=subprocess.PIPE, text=True, errors="replace")
+    q = subprocess.Popen(["journalctl", "-f", "-n", "0", "-o", "cat", "-k"], stdout=subprocess.PIPE, text=True, errors="replace")
+    def follow(x):
+        for line in x.stdout:
+            if BAD.search(line): hurry.set()
+    for x in (p, q): threading.Thread(target=follow, args=(x,), daemon=True).start()
+def save():
+    global last, looks
+    selenite.report(TMP, quiet=True, cards=False); now = {f.name: f.read_bytes()[-1500000:] for f in TMP.iterdir()}; mark = (now.get("messages.txt"), now.get("steam.txt"))
+    if mark == last: return
+    if shutil.disk_usage(STICK).free < 50e6: return
+    if run("mount", "-o", "remount,rw", str(STICK)).returncode: raise SystemExit(0)
+    try:
+        d = STICK / "selenite-logs" / name; d.mkdir(parents=True, exist_ok=True)
+        for f, b in now.items():
+            t = d / (f + ".new"); t.write_bytes(b); t.replace(d / f)
+        for o in sorted(p for p in (STICK / "selenite-logs").iterdir() if p.is_dir() and re.fullmatch(r"\d{4}-\d\d-\d\d_[\d-]+", p.name))[:-8]: shutil.rmtree(o, ignore_errors=True)
+        last = mark
+    finally: run("sync", "-f", str(STICK)); run("mount", "-o", "remount,ro", str(STICK))
+listen(); start = time.time(); looks = 0
+while True:
+    try: save()
+    except OSError: pass
+    # what the cards and screens look like: twice, early on. Not again, so that a card in trouble is left alone.
+    if looks < 2 and time.time() - start > (15, 150)[looks] and not re.search(r"Xid|fallen off", (TMP / "messages.txt").read_text() if (TMP / "messages.txt").exists() else ""):
+        looks += 1; selenite.report(TMP, quiet=True, only_cards=True); last = None
+    hurry.clear(); hurry.wait(20 if time.time() - start < 900 else 60); time.sleep(1 if hurry.is_set() else 0)

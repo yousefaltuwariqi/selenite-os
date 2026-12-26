@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""selenite - the command behind Selenite OS.
+
+  selenite eclipse on|off|toggle|status   quiet the desktop for games
+  selenite look night|day|auto            switch the whole desktop
+  selenite sky auto|day|dusk|night        choose the wallpaper scene
+  selenite taskbar center|left            move Start and the app icons
+  selenite accent <#rrggbb|default>       change the accent colour
+  selenite motion calm|quick|wild         how windows move
+  selenite rewind list [--json]           show restore points
+  selenite rewind create [note]           make a restore point
+  selenite rewind restore <number>        go back to one (then restart)
+  selenite update                         update everything
+  selenite run <file.exe> [args]          run a Windows program with Proton
+  selenite gpu                            show graphics cards and which one games use
+  selenite gpu auto|<number>              let Selenite choose, or choose one
+  selenite gpu run <command>              run something on that card
+  selenite steam                          open Steam (its games use that card)
+  selenite steam --safe                   the same, without graphics acceleration in Steam's own window
+  selenite report [folder]                save what a helper needs to find a problem
+  selenite info [--json]                  what this machine is running
+"""
+import json, os, re, shlex, shutil, subprocess, sys, time
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "selenite"
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+
+def sh(*a, check=False, **k):
+    k.setdefault("stdout", subprocess.PIPE); k.setdefault("stderr", subprocess.PIPE)
+    r = subprocess.run([str(x) for x in a], text=True, **k)
+    if check and r.returncode: raise SystemExit((r.stderr or r.stdout or f"{a[0]} failed").strip())
+    return r
+def have(c): return shutil.which(c) is not None
+def die(m, code=1): print(m, file=sys.stderr); raise SystemExit(code)
+def notify(title, body, icon="selenite", stay=False):
+    if have("notify-send"): subprocess.Popen(["notify-send", "-a", "Selenite", "-i", icon, *(["-t", "0"] if stay else []), title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def rc(file, group, key, default=""):
+    a = ["kreadconfig6", "--file", file]
+    for g in group if isinstance(group, (list, tuple)) else [group]: a += ["--group", g]
+    return sh(*a, "--key", key, "--default", default).stdout.strip()
+def wc(file, group, key, value, notify_=False):
+    a = ["kwriteconfig6", "--file", file]
+    for g in group if isinstance(group, (list, tuple)) else [group]: a += ["--group", g]
+    if notify_: a.append("--notify")
+    a += ["--key", key]
+    sh(*a, *(["--delete"] if value is None else [value]))
+def bus(service, path, method, *args): return sh("busctl", "--user", "--timeout=8", "call", service, path, *method.split(), *args)
+def shell_js(script): return bus("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell evaluateScript s", script)
+def kwin_reload(): bus("org.kde.KWin", "/KWin", "org.kde.KWin reconfigure")
+def effect(name, on): bus("org.kde.KWin", "/Effects", f"org.kde.kwin.Effects {'loadEffect' if on else 'unloadEffect'} s", name)
+
+# ---------------------------------------------------------------- eclipse
+JS_ECLIPSE = """
+for (const d of desktops()) { if (d.wallpaperPlugin === "org.selenite.sky") { d.currentConfigGroup = ["Wallpaper", "org.selenite.sky", "General"]; d.writeConfig("Eclipse", %s); d.reloadConfig(); } }
+for (const p of panels()) for (const w of p.widgets("org.selenite.start")) { w.currentConfigGroup = ["General"]; w.writeConfig("eclipse", %s); w.reloadConfig(); }
+"""
+EFFECTS = ["blur", "contrast", "translucency", "wobblywindows", "slidingpopups", "selenite_motion", "magiclamp", "fallapart"]
+def eclipse_on(): return (STATE / "eclipse.json").exists()
+def profile(): return sh("powerprofilesctl", "get").stdout.strip() if have("powerprofilesctl") else ""
+def eclipse(what="toggle"):
+    if what == "toggle": what = "off" if eclipse_on() else "on"
+    if what == "status": print("on" if eclipse_on() else "off"); return
+    f = STATE / "eclipse.json"
+    if what == "on":
+        if eclipse_on(): return
+        STATE.mkdir(parents=True, exist_ok=True)
+        loaded = bus("org.kde.KWin", "/Effects", "org.freedesktop.DBus.Properties Get ss", "org.kde.kwin.Effects", "loadedEffects").stdout
+        was = {"scheme": rc("kdeglobals", "General", "ColorScheme", "SeleniteNight"), "accent": rc("kdeglobals", "General", "AccentColor"),
+               "deco": rc("kwinrc", "org.kde.kdecoration2", "theme", "__aurorae__svg__SeleniteNight"), "profile": profile(),
+               "dnd": rc("plasmanotifyrc", "DoNotDisturb", "Until"), "effects": [e for e in EFFECTS if f'"{e}"' in loaded], "since": time.time()}
+        f.write_text(json.dumps(was))
+        if have("powerprofilesctl") and "performance" in sh("powerprofilesctl", "list").stdout: sh("powerprofilesctl", "set", "performance")
+        wc("plasmanotifyrc", "DoNotDisturb", "Until", "2099,1,1,0,0,0", True)
+        for e in was["effects"]: effect(e, False)
+        if have("balooctl6"): sh("balooctl6", "suspend")
+        wc("kdeglobals", "General", "AccentColor", None)
+        sh("plasma-apply-colorscheme", "SeleniteEclipse")
+        wc("kwinrc", "org.kde.kdecoration2", "theme", "__aurorae__svg__SeleniteEclipse"); kwin_reload()
+        shell_js(JS_ECLIPSE % ("true", "true"))
+    elif what == "off":
+        if not eclipse_on(): return
+        was = json.loads(f.read_text()); f.unlink()
+        if was.get("profile"): sh("powerprofilesctl", "set", was["profile"])
+        wc("plasmanotifyrc", "DoNotDisturb", "Until", was.get("dnd") or None, True)
+        for e in was.get("effects", []): effect(e, True)
+        if have("balooctl6"): sh("balooctl6", "resume")
+        sh("plasma-apply-colorscheme", was["scheme"], *(["--accent-color", was["accent"]] if was.get("accent") else []))
+        wc("kwinrc", "org.kde.kdecoration2", "theme", was["deco"]); kwin_reload()
+        shell_js(JS_ECLIPSE % ("false", "false"))
+    else: die("Use: selenite eclipse on, off, toggle or status")
+
+# ---------------------------------------------------------------- appearance
+def look(which):
+    if which not in ("night", "day", "auto"): die("Use: selenite look night, day or auto")
+    if eclipse_on(): eclipse("off")
+    wc("kdeglobals", "KDE", "AutomaticLookAndFeel", "true" if which == "auto" else "false", True)
+    if which == "auto": which = "day" if 7 <= time.localtime().tm_hour < 18 else "night"
+    sh("plasma-apply-lookandfeel", "--apply", f"org.selenite.{which}", check=True)
+def sky(scene):
+    if scene not in ("auto", "day", "dusk", "night"): die("Use: selenite sky auto, day, dusk or night")
+    shell_js('for (const d of desktops()) { d.wallpaperPlugin = "org.selenite.sky"; d.currentConfigGroup = ["Wallpaper", "org.selenite.sky", "General"]; d.writeConfig("Scene", "%s"); d.reloadConfig(); }' % scene)
+def taskbar(where):
+    if where not in ("center", "left"): die("Use: selenite taskbar center or left")
+    # a spacer before Start centres the icons; making it zero-width sends them left
+    shell_js("""for (const p of panels()) { if (!p.widgets("org.selenite.start").length) continue;
+      const s = p.widgets("org.kde.plasma.panelspacer"); if (!s.length) continue;
+      const w = s[0]; w.currentConfigGroup = ["General"]; w.writeConfig("expanding", %s); w.writeConfig("length", 0); w.reloadConfig(); }""" % ("true" if where == "center" else "false"))
+    STATE.mkdir(parents=True, exist_ok=True); (STATE / "taskbar").write_text(where)
+def accent(c):
+    if c == "default":
+        wc("kdeglobals", "General", "AccentColor", None); s = rc("kdeglobals", "General", "ColorScheme", "SeleniteNight")
+        sh("plasma-apply-colorscheme", "BreezeDark" if s != "BreezeDark" else "BreezeLight"); sh("plasma-apply-colorscheme", s); return
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", c): die("Use a colour like #9FE8C5, or default")
+    sh("plasma-apply-colorscheme", "--accent-color", c, check=True)
+
+# calm is KDE's own, quick is Selenite's, wild adds windows that bend while you drag them and shatter when closed
+MOTION = {"calm": (1.0, ["scale", "squash"]), "quick": (0.8, ["selenite_motion", "magiclamp"]), "wild": (0.8, ["selenite_motion", "magiclamp", "wobblywindows", "fallapart"])}
+def motion(which):
+    if which not in MOTION: die("Use: selenite motion calm, quick or wild")
+    if eclipse_on(): eclipse("off")
+    speed, on = MOTION[which]
+    every = ("scale", "squash", "selenite_motion", "magiclamp", "wobblywindows", "fallapart")
+    for e in every: wc("kwinrc", "Plugins", e + "Enabled", "true" if e in on else "false")
+    wc("kdeglobals", "KDE", "AnimationDurationFactor", str(speed), True)
+    kwin_reload()
+    for e in every: effect(e, e in on)   # KWin reads the file at the next login, so tell it now too
+    STATE.mkdir(parents=True, exist_ok=True); (STATE / "motion").write_text(which)
+
+# ---------------------------------------------------------------- rewind
+def as_root(*args):
+    if os.geteuid() != 0: os.execvp("pkexec", ["pkexec", "/usr/bin/selenite", *args])
+def snapshots():
+    if not Path("/etc/snapper/configs/root").exists(): return None
+    r = sh("snapper", "--jsonout", "-c", "root", "list")
+    if r.returncode: return None
+    out = []
+    for s in next(iter(json.loads(r.stdout).values()), []):
+        if s["number"]: out.append({"number": s["number"], "date": s.get("date", ""), "note": s.get("description", ""), "kind": s.get("type", "")})
+    return out[::-1]
+def rewind(args):
+    act = args[0] if args else "list"
+    if act == "list":
+        s = snapshots()
+        if "--json" in args: print(json.dumps(s)); return
+        if s is None: die("Restore points need Selenite installed on a Btrfs disk (the installer's default).")
+        for x in s: print(f"{x['number']:>5}  {x['date']}  {x['note']}")
+        if not s: print("No restore points yet. Make one with: selenite rewind create")
+    elif act == "create":
+        r = sh("snapper", "-c", "root", "create", "-c", "number", "--print-number", "-d", " ".join(args[1:]) or "Made by hand")
+        if r.returncode: die(r.stderr.strip() or "Could not make a restore point")
+        print(f"Restore point {r.stdout.strip()} is ready.")
+    elif act == "restore":
+        if len(args) < 2 or not args[1].isdigit(): die("Which one? See: selenite rewind list")
+        as_root("rewind", "restore", args[1]); restore(int(args[1]))
+    else: die("Use: selenite rewind list, create or restore <number>")
+def restore(n):
+    """Swap the @ subvolume for a writable copy of the snapshot. The last two old ones are kept."""
+    src = sh("findmnt", "-no", "SOURCE,FSTYPE,OPTIONS", "/", check=True).stdout.split()
+    if "subvol=/@before-rewind-" in src[2]: die("You have already gone back once. Restart first, then you can choose again.")
+    if src[1] != "btrfs" or not re.search(r"subvol=/@(,|$)", src[2]): die("This system wasn't installed with Selenite's Btrfs layout, so it can't be rewound.")
+    dev = src[0].split("[")[0]; top = Path("/run/selenite-rewind"); top.mkdir(exist_ok=True)
+    sh("mount", "-o", "subvolid=5", dev, top, check=True)
+    try:
+        snap = top / "@snapshots" / str(n) / "snapshot"
+        if not snap.is_dir(): die(f"There is no restore point {n}.")
+        old = f"@before-rewind-{time.strftime('%Y%m%d-%H%M%S')}"
+        sh("btrfs", "subvolume", "snapshot", snap, top / "@rewound", check=True)
+        (top / "@").rename(top / old)
+        try: (top / "@rewound").rename(top / "@")
+        except OSError: (top / old).rename(top / "@"); raise
+        for o in sorted(top.glob("@before-rewind-*"))[:-2]: sh("btrfs", "subvolume", "delete", "--recursive", o)   # keep the last two
+        print(f"Done. Restart to go back to restore point {n}. The current system is kept as {old}.")
+    finally: sh("umount", top)
+
+# ---------------------------------------------------------------- graphics cards
+SYS = Path("/sys"); PCI = re.compile(r"[0-9a-f]{4,}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]"); GPU = STATE / "gpu.json"
+KIND = {"external": "External", "dedicated": "Dedicated", "builtin": "Built in"}; BRAND = {"10de": "NVIDIA", "1002": "AMD", "8086": "Intel"}
+def rd(p):
+    try: return Path(p).read_text().strip()
+    except (OSError, UnicodeDecodeError): return ""
+def docks(): return [d for d in (SYS / "bus/thunderbolt/devices").glob("*-*") if (d / "authorized").exists()]   # what is plugged in, not the PC's own ports
+def gpu_name(slot, vendor):
+    f = shlex.split(sh("lspci", "-mm", "-s", slot).stdout) if have("lspci") else []
+    n = f[3] if len(f) > 3 else "graphics card"; n = (re.findall(r"\[([^\]]+)\]", n) or [n])[-1]; b = BRAND.get(vendor, "")
+    return n if n.lower().startswith(b.lower()) else f"{b} {n}"
+def gpus():
+    cards = []
+    for link in sorted((SYS / "bus/pci/devices").glob("*")):
+        if not rd(link / "class").startswith("0x03"): continue
+        d = link.resolve(); slot = d.name; vendor = rd(d / "vendor")[2:]; bridges = [p for p in d.parents if PCI.fullmatch(p.name)]
+        bus0 = slot.split(":")[1] == "00"; mates = [p for p in d.parent.glob(slot[:-1] + "*") if p.name != slot]
+        # the kernel marks what hangs off a Thunderbolt port as removable; some firmware forgets, so also look for a dock's own bridge above the card
+        ext = any(rd(p / "removable") == "removable" for p in (d, *bridges)) or (bool(docks()) and any(p.name.split(":")[1] != "00" and rd(p / "vendor") in ("0x8086", "0x1b21") for p in bridges[2 if vendor == "8086" else 0:]))
+        # AMD's built-in graphics share a slot with parts of the processor (vendor 1022)
+        inside = vendor not in BRAND or bus0 or (vendor == "1002" and any(rd(p / "vendor") == "0x1022" for p in mates))
+        drv = (d / "driver").resolve().name if (d / "driver").exists() else ""
+        cards.append({"id": f"{vendor}:{rd(d / 'device')[2:]}", "slot": slot, "name": gpu_name(slot, vendor), "kind": "external" if ext else "builtin" if inside else "dedicated",
+                      "boot": rd(d / "boot_vga") == "1", "driver": "" if drv in ("vfio-pci", "pci-stub") else drv})
+    return cards
+def gpu_memory(c):
+    """Megabytes on the card, 0 when unknown."""
+    if c["driver"] == "nvidia":
+        m = sh("nvidia-smi", "-i", c["slot"], "--query-gpu=memory.total", "--format=csv,noheader,nounits").stdout.strip() if have("nvidia-smi") else ""
+        return int(m) if m.isdigit() else 0
+    m = rd(SYS / "bus/pci/devices" / c["slot"] / "mem_info_vram_total"); return int(m) >> 20 if m.isdigit() else 0
+def gpu_pick(cards):
+    """The card games should use, and whether that was the user's own choice."""
+    ok = [c for c in cards if c["driver"]]
+    try: want = json.loads(GPU.read_text())
+    except (OSError, ValueError): want = None
+    if want:
+        hit = [c for c in ok if c["id"] == want.get("id")]
+        if hit: return next((c for c in hit if c["slot"] == want.get("slot")), hit[0]), True
+    real = [c for c in ok if c["kind"] != "builtin"]
+    return max(ok, key=lambda c: (c["kind"] != "builtin", gpu_memory(c) if len(real) > 1 else 0, c["kind"] == "external", c["boot"]), default=None), False
+def gpu_env(cards=None):
+    """What to set so a program uses the picked card. Nothing when that is already the default."""
+    cards = gpus() if cards is None else cards; c, chosen = gpu_pick(cards)
+    if not c or len([x for x in cards if x["driver"]]) < 2 or (c["boot"] and not chosen): return {}
+    if c["driver"] == "nvidia": e = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia", "__VK_LAYER_NV_optimus": "NVIDIA_only"}
+    else: e = {"DRI_PRIME": "pci-" + re.sub(r"[:.]", "_", c["slot"]), "__GLX_VENDOR_LIBRARY_NAME": "mesa"}
+    return {**e, "MESA_VK_DEVICE_SELECT": c["id"]}
+def store_env(cards=None):
+    """For game stores (Steam, Heroic, Lutris). Their own window must stay on the desktop's card: moved to an NVIDIA card it often never opens.
+    So this only tells Vulkan, which nearly every game uses, to offer the picked card and no other. The "!" means no other."""
+    cards = gpus() if cards is None else cards; c, _ = gpu_pick(cards)
+    return {"MESA_VK_DEVICE_SELECT": c["id"] + "!"} if c and len([x for x in cards if x["driver"]]) > 1 else {}
+def with_gpu(env, how=gpu_env):
+    """A copy of env pointed at the picked card. Never stops a program from starting."""
+    try: e = how()
+    except Exception as x: print(f"selenite: could not check the graphics cards ({x})", file=sys.stderr); e = {}
+    keep = {k: v for k, v in env.items() if not (e or how is store_env) or k not in ("DRI_PRIME", "MESA_VK_DEVICE_SELECT", "__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "__VK_LAYER_NV_optimus")}
+    return {**keep, **e}
+def gpu_link():
+    """Make Flatpak launchers follow the picked card from the Start menu too, not only from the Hub."""
+    data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    for app, how in (("com.heroicgameslauncher.hgl", "store"), ("org.libretro.RetroArch", "run")):
+        rel = f"flatpak/exports/share/applications/{app}.desktop"; src = next((p for p in (data / rel, Path("/var/lib") / rel) if p.exists()), None)
+        dst = data / "applications" / f"{app}.desktop"; old = rd(dst); ours = "X-Selenite-Gpu=true" in old
+        if old and not ours: continue   # the user made their own
+        if not src: dst.unlink(missing_ok=True); continue
+        new = re.sub(r"(?m)^DBusActivatable=.*\n?", "", rd(src)); new = re.sub(r"(?m)^Exec=", f"Exec=/usr/bin/selenite gpu {how} ", new)
+        new = new.replace("[Desktop Entry]\n", "[Desktop Entry]\nX-Selenite-Gpu=true\n", 1)
+        if new != old: dst.parent.mkdir(parents=True, exist_ok=True); dst.write_text(new + "\n")
+def gpu(args):
+    if args and args[0] == "link": return gpu_link()
+    if args and args[0] == "watch": return screens_watch()
+    if args and args[0] == "desktop":   # the card the desktop should be drawn on, for the full-screen session; nothing when there is no external card
+        cards = gpus(); b = next((c for c in cards if c["kind"] == "builtin" and c["driver"]), None)
+        if b and any(c["kind"] == "external" for c in cards): print(b["id"])
+        return
+    if args and args[0] in ("run", "store"):
+        if len(args) < 2: die("Run what? selenite gpu run glxgears")
+        try: os.execvpe(args[1], args[1:], with_gpu(os.environ, gpu_env if args[0] == "run" else store_env))
+        except FileNotFoundError: die(f"{args[1]} isn't installed.", 127)
+    cards = gpus()
+    if args and args[0] == "auto": GPU.unlink(missing_ok=True)
+    elif args and args[0].isdigit():
+        n = int(args[0])
+        if not 1 <= n <= len(cards): die(f"There is no card {n}. See: selenite gpu")
+        if not cards[n - 1]["driver"]: die(f"{cards[n - 1]['name']} has no working driver, so games can't use it.")
+        STATE.mkdir(parents=True, exist_ok=True); GPU.write_text(json.dumps({k: cards[n - 1][k] for k in ("id", "slot", "name")}))
+    elif args and args[0] not in ("--json", "list"): die("Use: selenite gpu, selenite gpu auto, selenite gpu <number> or selenite gpu run <command>")
+    c, chosen = gpu_pick(cards); waiting = [rd(d / "device_name") or "A Thunderbolt device" for d in docks() if rd(d / "authorized") == "0"]
+    if "--json" in args: print(json.dumps({"cards": [{**x, "where": KIND[x["kind"]]} for x in cards], "using": cards.index(c) if c else -1, "chosen": chosen, "waiting": waiting})); return
+    for i, x in enumerate(cards, 1): print(f"{'*' if x is c else ' '} {i}  {x['name']}  ({KIND[x['kind']].lower()}{'' if x['driver'] else ', no driver'})")
+    if c: print(f"\nGames use {c['name']}, {'your choice' if chosen else 'chosen automatically'}.")
+    for w in waiting: print(f"\n{w} is connected but not approved yet. Approve it in System Settings > Thunderbolt.")
+
+# ---------------------------------------------------------------- screens plugged into an external card
+# Every frame of the desktop crosses the cable to such a screen. Above roughly this many bytes a second people with RTX 50 cards
+# report black screens and freezes (1080p at 120 Hz held, 4K at 60 Hz did not), so a faster screen starts at the best rate below it.
+CABLE = 1.3e9
+def cable_screens(sysfs=None):
+    """Names of the connected screens on external cards, leaving out a name that another card uses too."""
+    drm = (sysfs or SYS) / "class/drm"; ext = {c["slot"] for c in gpus() if c["kind"] == "external"}; mine, other = set(), set()
+    for c in drm.glob("card*-*"):
+        if rd(c / "status") != "connected": continue
+        slot = next((p.name for p in c.resolve().parents if PCI.fullmatch(p.name)), "")
+        (mine if slot in ext else other).add(c.name.split("-", 1)[1])
+    return mine - other
+def calmer(out):
+    """The mode to switch this screen to, or None when it is fine as it is."""
+    modes = {str(m["id"]): m for m in out.get("modes", [])}; now = modes.get(str(out.get("currentModeId")))
+    load = lambda m: m["size"]["width"] * m["size"]["height"] * 4 * m["refreshRate"]
+    if not now or load(now) <= CABLE: return None
+    same = [m for m in modes.values() if m["size"] == now["size"]]; ok = [m for m in same if load(m) <= CABLE]
+    best = max(ok, key=load) if ok else min(same, key=load)
+    return best if load(best) < load(now) else None
+def screens():
+    """Once per screen, so a rate the user picks afterwards stays."""
+    names = cable_screens()
+    if not names or not have("kscreen-doctor"): return
+    f = STATE / "screens.json"
+    try: done = json.loads(f.read_text())
+    except (OSError, ValueError): done = []
+    try: outs = json.loads(sh("kscreen-doctor", "-j").stdout).get("outputs", [])
+    except ValueError: return
+    for o in outs:
+        if o.get("name") not in names or not o.get("enabled") or not o.get("connected", True): continue
+        key = f"{o.get('vendor', '')} {o.get('model', '')} {o['name']}".strip()
+        if key in done: continue
+        m = calmer(o)
+        if m:
+            sh("kscreen-doctor", f"output.{o['name']}.mode.{m['id']}")
+            notify(f"Screen set to {round(m['refreshRate'])} Hz", "It is plugged into the external graphics card, where faster rates can black out. For more, plug the screen into this PC itself: games still use the external card. You can also change it in Display settings.", "video-display", stay=True)
+        done.append(key); STATE.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(done))
+def screens_watch():
+    time.sleep(4); screens()
+    p = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=drm"], stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        if re.search(r"\b(add|change)\b", line): time.sleep(4); screens()
+
+# ---------------------------------------------------------------- steam
+def steam(args):
+    if not have("steam"): die("Steam isn't installed. Get it in the Hub, or with: sudo pacman -S steam")
+    home = Path.home(); live = Path("/run/archiso").exists(); env = with_gpu(os.environ, store_env)
+    ready = any((home / d / "steamrt64/steamwebhelper").exists() or (home / d / "ubuntu12_64/steamwebhelper").exists() for d in (".local/share/Steam", ".steam/steam"))
+    if "--safe" in args: args = [a for a in args if a != "--safe"] + ["-cef-disable-gpu"]
+    if not ready:
+        free = shutil.disk_usage(home).free / 1e9
+        if free < 6:
+            why = f"Steam needs about 6 GB to set itself up and there is {free:.1f} GB free."
+            why += "\n\nWhile you try Selenite from the USB stick, everything is kept in this PC's memory. Install Selenite to use Steam." if live else "\n\nFree up some space and open it again."
+            if have("kdialog"): subprocess.call(["kdialog", "--title", "Steam", "--icon", "steam", "--sorry", why])
+            die(why)
+        notify("Steam is getting ready", "It downloads about 500 MB, this once. Its window opens by itself in a few minutes.", "steam")
+    t = time.time(); code = subprocess.call(["steam", *args], env=env)
+    if code and time.time() - t < 90 and "-cef-disable-gpu" not in args:   # it fell over while starting: once more, the careful way
+        notify("Steam closed while starting", "Trying again without graphics acceleration in its window. Games are not affected.", "steam")
+        code = subprocess.call(["steam", *args, "-cef-disable-gpu"], env=env)
+    return code
+
+def update():
+    print("Updating the system. A restore point is made before anything changes.\n")
+    r = subprocess.call(["sudo", "pacman", "-Syu"])
+    if have("flatpak"): print("\nUpdating apps..."); subprocess.call(["flatpak", "update"])
+    if have("fwupdmgr"): print("\nChecking for firmware..."); subprocess.call("fwupdmgr refresh >/dev/null 2>&1; fwupdmgr get-updates", shell=True)
+    return r
+def run(args):
+    if not args: die("Which file? selenite run setup.exe")
+    f = Path(args[0]).resolve()
+    if not f.is_file(): die(f"{f} isn't there.")
+    ok = STATE / "trusted.json"; seen = json.loads(ok.read_text()) if ok.exists() else []
+    if str(f) not in seen and have("kdialog"):
+        q = subprocess.call(["kdialog", "--title", "Run a Windows program", "--icon", "selenite-run", "--yes-label", "Run it", "--no-label", "Cancel", "--warningyesno",
+            f"Run {f.name} with Proton?\n\nWindows programs can read and change your files, the same as on Windows. Only run ones you trust."])
+        if q: return 0
+        STATE.mkdir(parents=True, exist_ok=True); ok.write_text(json.dumps((seen + [str(f)])[-200:]))
+    if not have("umu-run"): die("umu-launcher is missing. Install it with: sudo pacman -S umu-launcher")
+    prefix = Path(os.environ.get("WINEPREFIX", Path.home() / "Games/Windows")); first = not (prefix / "drive_c").exists(); prefix.mkdir(parents=True, exist_ok=True)
+    if first: notify("Getting Windows support ready", "Proton is downloading, about 1 GB, this once. Your program opens by itself when it's ready.", "selenite-run", stay=True)
+    env = dict(with_gpu(os.environ), WINEPREFIX=str(prefix), GAMEID=os.environ.get("GAMEID", "umu-default"))
+    cmd = ["umu-run"] + (["msiexec", "/i"] if f.suffix.lower() == ".msi" else []) + [str(f), *args[1:]]
+    code = subprocess.call(cmd, env=env, cwd=f.parent)
+    if code: notify(f"{f.name} closed with an error", f"Exit code {code}. Run it from Konsole with \u201cselenite run\u201d to see why.", "selenite-run")
+    return code
+def report(folder=None, quiet=False, cards=True, only_cards=False):
+    """Graphics, desktop and Steam messages in three small text files. Network names, addresses and accounts are left out."""
+    where = Path(folder) if folder else Path.home() / f"selenite-report-{time.strftime('%Y-%m-%d-%H%M')}"; where.mkdir(parents=True, exist_ok=True)
+    clean = lambda t: re.sub(r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b", "(address)", t)
+    root = os.geteuid() == 0; me = sh("id", "-un", "1000").stdout.strip() if root else ""; home = Path("/home") / me if me else Path.home()
+    def ask(*c):
+        if root and me and c[0] in ("kscreen-doctor", "busctl"): c = ("systemd-run", "--user", "-M", me + "@", "--collect", "-q", "--wait", "--pipe", *c)
+        if not have(c[0]): return ""
+        try: r = sh(*c, timeout=15); return re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+        except subprocess.TimeoutExpired: return "(no answer within 15 seconds)"
+    names = "kernel kwin_wayland kwin_wayland_wrapper Xwayland plasmashell ksmserver sddm sddm-helper startplasma-wayland boltd selenite selenite-hub steam systemd-coredump systemd-modules-load nvidia-smi egpu-steady gamescope drkonqi-coredump-processor".split()
+    if not only_cards: messages(where, home, ask, names, clean)
+    if not cards: return where
+    parts = [("Version", ask("cat", "/etc/os-release")), ("Start options", rd("/proc/cmdline")), ("Cards", ask("selenite", "gpu")), ("Card details", ask("lspci", "-nnk", "-d", "::0300") + ask("lspci", "-nnk", "-d", "::0302")),
+             ("Docks", ask("boltctl", "list")), ("Screens", ask("kscreen-doctor", "-o")), ("Connectors", "\n".join(f"{c.parent.name} {rd(c)}" for c in sorted(SYS.glob("class/drm/card*-*/status")))),
+             ("NVIDIA settings", rd("/proc/driver/nvidia/params")), ("NVIDIA now", ask("nvidia-smi")), ("Memory and space", ask("free", "-m") + ask("df", "-h", "/"))]
+    (where / "graphics.txt").write_text(clean("\n\n".join(f"== {t}\n{re.sub(r'(?i)(uuid|serial)[^\n]*', '', x).strip()}" for t, x in parts)) + "\n")
+    if not quiet: print(f"Saved in {where}")
+    return where
+def messages(where, home, ask, names, clean):
+    log = ask("journalctl", "-b", "-o", "short-iso-precise", "--no-pager", "-n", "12000", *(x for n in names for x in ("-t", n)))
+    (where / "messages.txt").write_text(clean("\n".join(l for l in log.splitlines() if not re.search(r"wlan|wlp|SSID|iwlwifi.*addr|bluetooth", l, re.I))) + "\n")
+    logs = home / ".local/share/Steam/logs"; out = []
+    for n in ("console-linux.txt", "webhelper-linux.txt", "bootstrap_log.txt"):
+        try: t = (logs / n).read_text(errors="replace").splitlines()[-250:]
+        except OSError: continue
+        out.append(f"== {n}\n" + "\n".join(l for l in t if not re.search(r"account|login|token|steamid|\[U:1:|persona|https?://\S*[?]", l, re.I)))
+    (where / "steam.txt").write_text(clean("\n\n".join(out) or "Steam has not been opened.") + "\n")
+def info(js=False):
+    osr = dict(l.strip().split("=", 1) for l in open("/etc/os-release") if "=" in l)
+    gpus = [re.sub(r"^\S+ [^:]*: ", "", l).split(" (rev")[0] for l in sh("lspci").stdout.splitlines() if re.search(r"VGA|3D|Display", l)] if have("lspci") else []
+    d = {"name": osr.get("PRETTY_NAME", "Selenite OS").strip('"'), "kernel": os.uname().release, "plasma": (sh("plasmashell", "--version").stdout.split() or ["?"])[-1] if have("plasmashell") else "?",
+         "gpu": gpus, "live": Path("/run/archiso").exists(), "rewind": Path("/etc/snapper/configs/root").exists(), "eclipse": eclipse_on(),
+         "memory": f"{round(int(re.search(r'MemTotal:\s+(\d+)', open('/proc/meminfo').read())[1]) / 1048576)} GB"}
+    if js: print(json.dumps(d)); return
+    for k, v in d.items(): print(f"{k:>8}  {', '.join(v) if isinstance(v, list) else v}")
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help", "help"): print(__doc__); return 0
+    c, r = a[0], a[1:]
+    one = lambda name: r[0] if r else die(f"selenite {name} needs a value. See: selenite help")
+    if c == "eclipse": return eclipse(r[0] if r else "toggle")
+    if c == "look": return look(one(c))
+    if c == "sky": return sky(one(c))
+    if c == "taskbar": return taskbar(one(c))
+    if c == "accent": return accent(one(c))
+    if c == "motion": return motion(one(c))
+    if c == "rewind": return rewind(r)
+    if c == "update": return update()
+    if c == "run": return run(r)
+    if c == "gpu": return gpu(r)
+    if c == "steam": return steam(r)
+    if c == "report": report(r[0] if r else None); return
+    if c == "info": return info("--json" in r)
+    die(f"There's no \u201c{c}\u201d command. See: selenite help")
+if __name__ == "__main__": sys.exit(main() or 0)

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Selenite graphics card setting
+Exec=sh -c "selenite gpu link; exec selenite gpu watch"
+OnlyShowIn=KDE;
+NoDisplay=true

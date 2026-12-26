@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install Selenite
+Comment=Put Selenite on this PC
+Exec=/usr/local/bin/selenite-install
+Icon=selenite-installer
+Terminal=false

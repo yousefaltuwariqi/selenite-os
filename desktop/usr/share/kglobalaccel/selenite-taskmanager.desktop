@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Open System Monitor
+Icon=utilities-system-monitor
+Exec=/usr/bin/plasma-systemmonitor
+StartupNotify=false
+X-KDE-Shortcuts=Ctrl+Shift+Esc

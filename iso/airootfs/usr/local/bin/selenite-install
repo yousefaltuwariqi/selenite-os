@@ -1,0 +1,4 @@
+#!/bin/sh
+# Calamares needs root; the live user can sudo without a password.
+# kde-inhibit keeps the PC from dimming or going to sleep in the middle of an installation.
+exec kde-inhibit --power --screenSaver sudo -E env HOME=/root QT_QUICK_CONTROLS_STYLE=org.kde.desktop XDG_CURRENT_DESKTOP=KDE calamares

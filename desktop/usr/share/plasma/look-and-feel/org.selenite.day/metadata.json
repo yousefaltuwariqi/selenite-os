@@ -1,0 +1,3 @@
+{ "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": { "Id": "org.selenite.day", "Name": "Selenite Day", "Description": "The Selenite desktop, day version", "License": "GPL-2.0-or-later", "Authors": [{ "Name": "Selenite OS" }] },
+  "X-Plasma-APIVersion": "2" }

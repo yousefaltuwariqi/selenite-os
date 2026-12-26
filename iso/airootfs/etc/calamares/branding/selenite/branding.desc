@@ -1,0 +1,28 @@
+---
+componentName: selenite
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 980px,640px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+strings:
+  productName: "Selenite OS"
+  shortProductName: "Selenite"
+  version: "1.2"
+  shortVersion: "1.2"
+  versionedName: "Selenite OS 1.2"
+  shortVersionedName: "Selenite 1.2"
+  bootloaderEntryName: "Selenite"
+images:
+  productIcon: "logo.png"
+  productLogo: "logo.png"
+  productWelcome: "welcome.png"
+style:
+  SidebarBackground: "#0B1115"
+  SidebarText: "#8FA2A6"
+  SidebarTextCurrent: "#0C1A15"
+  SidebarBackgroundCurrent: "#9FE8C5"
+slideshow: "show.qml"
+slideshowAPI: 2

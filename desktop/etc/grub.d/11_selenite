@@ -1,0 +1,6 @@
+#!/bin/sh
+# The same system without NVIDIA's driver, for when an external or second graphics card keeps the screen black.
+set -e
+[ -e /usr/lib/modprobe.d/nvidia-utils.conf ] || exit 0
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm,nouveau"; export GRUB_CMDLINE_LINUX_DEFAULT
+/etc/grub.d/10_linux 2>/dev/null | awk '/^menuentry /{on=1} on{print} on && /^}/{exit}' | sed -e "1s/^menuentry '[^']*'/menuentry 'Selenite (built-in graphics only)'/" -e "1s/gnulinux-simple-[^']*/selenite-builtin/"

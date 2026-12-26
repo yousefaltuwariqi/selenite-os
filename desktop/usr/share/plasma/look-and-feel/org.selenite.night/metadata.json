@@ -1,0 +1,3 @@
+{ "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": { "Id": "org.selenite.night", "Name": "Selenite Night", "Description": "The Selenite desktop, night version", "License": "GPL-2.0-or-later", "Authors": [{ "Name": "Selenite OS" }] },
+  "X-Plasma-APIVersion": "2" }

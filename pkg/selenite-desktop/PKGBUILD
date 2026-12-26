@@ -1,0 +1,14 @@
+# The Selenite desktop: theme, Start menu, live wallpaper, Hub, login and boot screens.
+# build/10-package.sh stages the finished file tree in $startdir/stage first.
+pkgname=selenite-desktop
+pkgver=1.2
+pkgrel=${RELN:-1}
+pkgdesc="Selenite OS desktop, tools and artwork"
+arch=(any)
+license=(GPL-2.0-or-later OFL-1.1 CC-BY-SA-4.0)
+depends=(plasma-desktop plasma-workspace plasma5support aurorae breeze sddm layer-shell-qt papirus-icon-theme plymouth pyside6 kirigami qqc2-desktop-style python
+         power-profiles-daemon snapper btrfs-progs umu-launcher kdialog libnotify polkit pciutils ttf-jetbrains-mono)
+optdepends=('steam: games' 'gamescope: full-screen Eclipse session' 'mangohud: frame counter' 'gamemode: per-game tuning' 'flatpak: more apps')
+backup=(etc/xdg/kdeglobals etc/xdg/kwinrc)
+options=(!strip !debug)
+package() { cp -a "$startdir/stage/." "$pkgdir/"; }

@@ -1,0 +1,10 @@
+[Default Applications]
+application/x-ms-dos-executable=selenite-run.desktop
+application/x-msdos-program=selenite-run.desktop
+application/x-msi=selenite-run.desktop
+application/x-ms-installer=selenite-run.desktop
+application/vnd.microsoft.portable-executable=selenite-run.desktop
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+text/html=firefox.desktop
+inode/directory=org.kde.dolphin.desktop

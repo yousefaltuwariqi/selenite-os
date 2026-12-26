@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Selenite Hub
+Exec=selenite-hub --first-run
+Icon=selenite-hub
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=2

@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep a copy of error messages on the Selenite stick
+ConditionPathExists=/run/archiso/bootmnt
+
+[Service]
+ExecStart=/usr/local/lib/selenite/stick-log
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=graphical.target

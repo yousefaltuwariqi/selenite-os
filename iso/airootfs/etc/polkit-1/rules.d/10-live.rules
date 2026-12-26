@@ -1,0 +1,2 @@
+// The live stick has one user and no password. This file is removed when Selenite is installed.
+polkit.addRule(function(action, subject) { if (subject.user == "liveuser" && subject.local) return polkit.Result.YES; });

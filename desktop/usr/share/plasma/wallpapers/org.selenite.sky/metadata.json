@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Id": "org.selenite.sky",
+        "Name": "Selenite Sky",
+        "Description": "A gypsum desert that follows the hour, under the moon that is really out tonight",
+        "Icon": "selenite",
+        "License": "GPL-2.0-or-later",
+        "EnabledByDefault": true,
+        "Authors": [{ "Name": "Selenite OS" }]
+    }
+}

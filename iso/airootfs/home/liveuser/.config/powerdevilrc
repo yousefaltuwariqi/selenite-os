@@ -1,0 +1,4 @@
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+[Battery][SuspendAndShutdown]
+AutoSuspendAction=0

@@ -1,0 +1,3 @@
+# External NVIDIA cards (Thunderbolt/USB4): see /usr/lib/selenite/egpu-prepare. PROGRAM runs before the driver is loaded.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x03*", PROGRAM="/usr/lib/selenite/egpu-prepare %p", TAG+="systemd", ENV{SELENITE_EGPU}="1", ENV{SYSTEMD_WANTS}+="selenite-egpu.service"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x0403*", ATTR{power/control}="on"

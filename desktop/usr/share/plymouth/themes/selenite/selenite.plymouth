@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Selenite
+Description=The moon fills as the machine starts
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/selenite
+ScriptFile=/usr/share/plymouth/themes/selenite/selenite.script

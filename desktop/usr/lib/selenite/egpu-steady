@@ -1,0 +1,18 @@
+#!/bin/sh
+# Jumping between idle and full speed is what makes many RTX 50 cards drop off a Thunderbolt/USB4 cable.
+# Hold external NVIDIA cards in their fast state. It costs roughly 20 to 30 watts at idle. Turn it off with:
+#   sudo systemctl mask selenite-egpu.service
+smi=${SMI:-nvidia-smi}; n=0
+until $smi -L >/dev/null 2>&1; do n=$((n + 1)); [ $n -ge 30 ] && exit 0; sleep 1; done
+for d in "${ROOT:-}"/sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    /usr/lib/selenite/egpu-prepare "/bus/pci/devices/${d##*/}" || continue
+    id=${d##*/}
+    max=$($smi -i "$id" --query-gpu=clocks.max.graphics --format=csv,noheader,nounits 2>/dev/null | head -1)
+    mem=$($smi -i "$id" --query-gpu=clocks.max.memory --format=csv,noheader,nounits 2>/dev/null | head -1)
+    $smi -i "$id" -pm 1
+    case "$max" in ''|*[!0-9]*) ;; *) $smi -i "$id" -lgc "$((max * 2 / 3)),$max" ;; esac
+    case "$mem" in ''|*[!0-9]*) ;; *) $smi -i "$id" -lmc "$mem,$mem" ;; esac
+done
+exit 0

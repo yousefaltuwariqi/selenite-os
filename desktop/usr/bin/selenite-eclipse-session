@@ -1,0 +1,9 @@
+#!/bin/sh
+# Full-screen console session: Steam's controller interface inside Gamescope, no desktop.
+command -v powerprofilesctl >/dev/null && powerprofilesctl set performance 2>/dev/null
+# with an external card, draw the screen on the built-in one: the external one only runs the games
+card=$(selenite gpu desktop 2>/dev/null)
+gamescope --steam -f -e ${card:+--prefer-vk-device "$card"} -- selenite steam -gamepadui
+code=$?
+command -v powerprofilesctl >/dev/null && powerprofilesctl set balanced 2>/dev/null
+exit $code

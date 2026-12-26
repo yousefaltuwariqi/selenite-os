@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Selenite Hub
+GenericName=Welcome and Setup
+Comment=Looks, games, restore points and help for people coming from Windows
+Exec=selenite-hub
+Icon=selenite-hub
+Categories=Qt;KDE;Settings;
+Keywords=welcome;theme;eclipse;restore;snapshot;windows;games;
+StartupNotify=true
+StartupWMClass=selenite-hub

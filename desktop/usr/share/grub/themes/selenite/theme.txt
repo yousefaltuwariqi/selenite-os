@@ -1,0 +1,20 @@
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#0B1115"
+terminal-font: "Unifont Regular 16"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
++ image { left = 12% top = 30% file = "logo.png" }
++ boot_menu {
+  left = 12% top = 46% width = 44% height = 38%
+  item_font = "Figtree Regular 22" selected_item_font = "Figtree Regular 22"
+  item_color = "#B7C7C9" selected_item_color = "#0C1A15"
+  item_height = 34 item_padding = 6 item_spacing = 24
+  selected_item_pixmap_style = "sel_*.png"
+  icon_width = 0 icon_height = 0 item_icon_space = 0 scrollbar = false
+}
++ progress_bar { id = "__timeout__" left = 12% top = 88% width = 30% height = 4 bg_color = "#24333B" fg_color = "#9FE8C5" border_color = "#24333B" show_text = false text = "" }

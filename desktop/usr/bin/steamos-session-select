@@ -1,0 +1,3 @@
+#!/bin/sh
+# Steam calls this for "Switch to Desktop". Leaving Steam ends the session and returns to sign-in.
+exec steam -shutdown

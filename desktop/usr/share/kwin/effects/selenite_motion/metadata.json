@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "Selenite" }],
+        "Category": "Appearance",
+        "Description": "Windows spring open, and drop away when closed",
+        "EnabledByDefault": false,
+        "Icon": "selenite",
+        "Id": "selenite_motion",
+        "License": "GPL",
+        "Name": "Selenite Motion"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "javascript"
+}

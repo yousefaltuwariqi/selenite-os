@@ -1,0 +1,22 @@
+[KDE]
+LookAndFeelPackage=org.selenite.night
+DefaultDarkLookAndFeel=org.selenite.night
+DefaultLightLookAndFeel=org.selenite.day
+SingleClick=false
+AnimationDurationFactor=0.8
+
+[General]
+ColorScheme=SeleniteNight
+font=Figtree,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=Figtree,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=Figtree,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=Figtree,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+fixed=JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+TerminalApplication=konsole
+TerminalService=org.kde.konsole.desktop
+
+[Icons]
+Theme=Selenite
+
+[WM]
+activeFont=Figtree,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1

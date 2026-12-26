@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Toggle Eclipse
+Icon=selenite-eclipse
+Exec=/usr/bin/selenite eclipse toggle
+StartupNotify=false
+X-KDE-Shortcuts=Meta+G

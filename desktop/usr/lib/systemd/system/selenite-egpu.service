@@ -1,0 +1,8 @@
+[Unit]
+Description=Keep an external graphics card's connection steady
+ConditionPathExists=/usr/bin/nvidia-smi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/selenite/egpu-steady
+TimeoutStartSec=90

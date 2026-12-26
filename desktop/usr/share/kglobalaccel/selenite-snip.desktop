@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Snip Part of the Screen
+Icon=spectacle
+Exec=/usr/bin/spectacle -r
+StartupNotify=false
+X-KDE-Shortcuts=Meta+Shift+S

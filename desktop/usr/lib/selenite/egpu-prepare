@@ -1,0 +1,32 @@
+#!/bin/sh
+# Called by udev when an NVIDIA card appears, before its driver is loaded.
+# A card behind a Thunderbolt/USB4 port loses its connection when it, or the ports above it, change power state.
+# So for an external card only: keep all of them awake and tell the driver not to save power.
+# usage: egpu-prepare <sysfs path of the card>
+card=$(readlink -f "${ROOT:-}/sys$1") || exit 1
+is_pci() { case "${1##*/}" in ????:??:??.?) return 0 ;; *) return 1 ;; esac; }
+ext=; p=$card
+while is_pci "$p"; do
+    [ "$(cat "$p/removable" 2>/dev/null)" = removable ] && ext=1
+    p=${p%/*}
+done
+# some firmware forgets that mark: then look for a dock's own bridge above the card
+if [ -z "$ext" ] && ls "${ROOT:-}"/sys/bus/thunderbolt/devices/*-*/authorized >/dev/null 2>&1; then
+    p=${card%/*}
+    while is_pci "$p"; do
+        case "${p##*/}" in ????:00:*) ;; *) case "$(cat "$p/vendor" 2>/dev/null)" in 0x8086|0x1b21) ext=1 ;; esac ;; esac
+        p=${p%/*}
+    done
+fi
+[ -n "$ext" ] || exit 1
+p=$card
+while is_pci "$p"; do
+    { echo on > "$p/power/control"; } 2>/dev/null
+    { echo 0 > "$p/d3cold_allowed"; } 2>/dev/null
+    for l in "$p"/link/*_aspm "$p"/link/*_pcipm; do [ -w "$l" ] && { echo 0 > "$l"; } 2>/dev/null; done
+    p=${p%/*}
+done
+mkdir -p "${ROOT:-}/run/modprobe.d"
+# "zz" sorts last, so nothing else can turn this back on
+echo 'options nvidia NVreg_DynamicPowerManagement=0x00 NVreg_EnableS0ixPowerManagement=0' > "${ROOT:-}/run/modprobe.d/zz-selenite-egpu.conf"
+exit 0

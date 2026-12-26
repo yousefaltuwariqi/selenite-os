@@ -1,0 +1,12 @@
+# unit                          pulled in by
+NetworkManager.service          multi-user.target
+bluetooth.service               bluetooth.target
+firewalld.service               multi-user.target
+power-profiles-daemon.service   graphical.target
+systemd-timesyncd.service       sysinit.target
+cups.socket                     sockets.target
+avahi-daemon.service            multi-user.target
+fstrim.timer                    timers.target
+pacman-init.service             multi-user.target
+vboxservice.service             multi-user.target
+selenite-stick-log.service      graphical.target

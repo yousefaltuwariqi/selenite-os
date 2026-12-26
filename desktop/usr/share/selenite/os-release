@@ -1,0 +1,12 @@
+NAME="Selenite OS"
+PRETTY_NAME="Selenite OS 1.2 (New Moon)"
+ID=selenite
+ID_LIKE=arch
+VERSION="1.2 (New Moon)"
+VERSION_ID=1.2
+VERSION_CODENAME=new-moon
+BUILD_ID=rolling
+ANSI_COLOR="38;2;159;232;197"
+LOGO=selenite
+HOME_URL="https://archlinux.org/"
+DOCUMENTATION_URL="https://wiki.archlinux.org/"
